@@ -23,7 +23,7 @@
     </a>
 </p>
 <div align="center">
-  <img src="./assets/teaser.pdf" width="90%">
+  <img src="./assets/teaser.jpg" width="90%">
 </div>
 
 
