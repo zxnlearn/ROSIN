@@ -1,0 +1,87 @@
+Config.dataset_loader = 'blender'
+Config.batching = 'single_image'
+Config.near = 2
+Config.far = 6
+Config.eval_render_interval = 5
+Config.data_loss_type = 'mse'
+Config.adam_eps = 1e-8
+Config.data_dir = './DATA_input/lego'
+Config.checkpoint_dir= './data/lego/TEST1'
+Config.render_dir= './data/lego/TEST1'
+Config.train_render_every=250000
+Config.batch_size =2048
+Config.render_chunk_size=4096
+Config.compute_reflectance_metrics=False
+Config.predicted_reflectance_loss_mult=0.0
+Config.load_reflectance =False
+Config.load_shading =False
+Config.compute_shading_metrics=False
+Config.predicted_shading_loss_mult=0.0
+Config.ln_boundaries=250000
+Config.average_reflectance=True
+Config.compute_Prenormal_metrics=False
+Config.use_color_shading =False
+
+
+Config.predicted_normal_loss_mult= 0
+Config.predicted_normal_coarse_loss_mult= 0
+Config.Eikonal_loss_mult= 0
+Config.Eikonal_coarse_loss_mult= 0
+Config.shading_smooth_mult=0.1
+
+Config.Chromaticity_prior_mult=1
+Config.Distance_aware_sampling=True
+Config.Reflectance_Sparsity_mult=0.01
+Config.intrinsic_Shading_Smoothness_mult=0.01
+Config.NonLocal_Reflectance_Sparsity_mult=0.005
+Config.average_reflectance_level =0.8
+
+Config.normal_shading_constrain=0.001
+
+Config.use_viewDirections=False
+Config.use_surface=False
+Config.intrinsicDecompose=True
+Config.use_nerfnormal=False
+Config.normal_smooth_mult=0.01
+Config.only_shadingView=True
+
+Config.max_steps=100000
+
+ModelConfig.opaque_background = False
+ModelConfig.merge=False
+
+ModelConfig.raydist_fn = None
+
+PropMLPConfig.net_depth = 4
+PropMLPConfig.net_width = 256
+PropMLPConfig.basis_shape = 'octahedron'
+PropMLPConfig.basis_subdivisions = 1
+PropMLPConfig.disable_rgb = True
+PropMLPConfig.use_light=False
+PropMLPConfig.use_shading=False
+PropMLPConfig.warp_fn=None
+PropMLPConfig.disable_density_normals = False
+PropMLPConfig.net_depth_light= 2
+PropMLPConfig.num_rgb_channels=4
+PropMLPConfig.enable_pred_normals=False
+
+NerfMLPConfig.net_depth = 8
+NerfMLPConfig.net_width = 256
+NerfMLPConfig.basis_shape = 'octahedron'
+NerfMLPConfig.basis_subdivisions = 1
+NerfMLPConfig.disable_density_normals = False
+NerfMLPConfig.use_light=False
+NerfMLPConfig.net_depth_light= 2
+NerfMLPConfig.use_shading=False
+NerfMLPConfig.warp_fn=None
+NerfMLPConfig.num_rgb_channels=3
+
+Config.distortion_loss_mult = 0.
+
+NerfMLPConfig.max_deg_point = 16
+PropMLPConfig.max_deg_point = 16
+
+
+NerfMLPConfig.enable_pred_normals=False
+
+NerfMLPConfig.num_rgb_channels=3

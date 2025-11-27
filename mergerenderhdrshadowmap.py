@@ -1,0 +1,311 @@
+# Copyright 2022 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Render script."""
+
+import concurrent.futures
+import functools
+import glob
+import os
+import time
+
+import cv2
+import imageio
+from absl import app
+from flax.training import checkpoints
+import gin
+
+
+from internal import configs, ref_utils
+from internal import datasets_intrinsicnerf as datasets
+from internal import models
+from internal import train_utils
+from internal import utils
+import jax
+from jax import random
+from matplotlib import cm
+import mediapy as media
+import numpy as np
+from flax import linen as nn
+import jax.numpy as jnp
+
+from internal.camera_utils import viewmatrix
+
+
+from internal.utils import visualize_depth
+
+configs.define_common_flags()
+jax.config.parse_flags_with_absl()
+
+
+def create_videos(config, base_dir, out_dir, out_name, num_frames):
+  """Creates videos out of the images saved to disk."""
+  names = [n for n in config.checkpoint_dir.split('/') if n]
+  # Last two parts of checkpoint path are experiment name and scene name.
+  exp_name, scene_name = names[-2:]
+  video_prefix = f'{scene_name}_{exp_name}_{out_name}'
+
+  zpad = max(3, len(str(num_frames - 1)))
+  idx_to_str = lambda idx: str(idx).zfill(zpad)
+
+  utils.makedirs(base_dir)
+
+  # Load one example frame to get image shape and depth range.
+  depth_file = os.path.join(out_dir, f'distance_mean_{idx_to_str(0)}.tiff')
+  depth_frame = utils.load_img(depth_file)
+  shape = depth_frame.shape
+  p = config.render_dist_percentile
+  distance_limits = np.percentile(depth_frame.flatten(), [p, 100 - p])
+  lo, hi = [config.render_dist_curve_fn(x) for x in distance_limits]
+  print(f'Video shape is {shape[:2]}')
+
+  video_kwargs = {
+      'shape': shape[:2],
+      'codec': 'h264',
+      'fps': config.render_video_fps,
+      'crf': config.render_video_crf,
+  }
+
+  for k in ['color', 'normals', 'acc', 'distance_mean', 'distance_median']:
+    video_file = os.path.join(base_dir, f'{video_prefix}_{k}.mp4')
+    input_format = 'gray' if k == 'acc' else 'rgb'
+    file_ext = 'png' if k in ['color', 'normals'] else 'tiff'
+    idx = 0
+    file0 = os.path.join(out_dir, f'{k}_{idx_to_str(0)}.{file_ext}')
+    if not utils.file_exists(file0):
+      print(f'Images missing for tag {k}')
+      continue
+    print(f'Making video {video_file}...')
+    with media.VideoWriter(
+        video_file, **video_kwargs, input_format=input_format) as writer:
+      for idx in range(num_frames):
+        img_file = os.path.join(out_dir, f'{k}_{idx_to_str(idx)}.{file_ext}')
+        if not utils.file_exists(img_file):
+          ValueError(f'Image file {img_file} does not exist.')
+        img = utils.load_img(img_file)
+        if k in ['color', 'normals']:
+          img = img / 255.
+        elif k.startswith('distance'):
+          img = config.render_dist_curve_fn(img)
+          img = np.clip((img - np.minimum(lo, hi)) / np.abs(hi - lo), 0, 1)
+          img = cm.get_cmap('turbo')(img)[..., :3]
+
+        frame = (np.clip(np.nan_to_num(img), 0., 1.) * 255.).astype(np.uint8)
+        writer.add_image(frame)
+        idx += 1
+
+@gin.configurable
+class A(nn.Module):
+  a: int = 1
+
+
+  def setup(self,a1=0):
+    print("setA")
+    print(a1)
+    self.modelb = B()
+
+
+  def __call__(self,a1):
+    print("A")
+    print(a1)
+    print(self.a)
+    print(self.modelb.b)
+
+@gin.configurable
+class B(nn.Module):
+  b: int = 2
+
+
+  def __call__(self):
+    print("B")
+    print(self.b)
+
+
+def solve_equation(A, direction_vector, x):
+  direction_vector_norm = np.linalg.norm(direction_vector)
+
+  # Solve for point_p using the equation point_p / norm(point_p) = direction_vector / norm(direction_vector)
+  def equation(p):
+    p_norm = np.linalg.norm(p)
+    return p / p_norm - direction_vector / direction_vector_norm
+
+  from scipy.optimize import fsolve
+  point_p = fsolve(equation, A + direction_vector * x)
+
+  return point_p
+def main(unused_argv):
+
+
+  global np
+  key = random.PRNGKey(20200823)
+
+  all_config = configs.load_config(save_config=False,finalize_config=False)
+  dataset = datasets.load_dataset('test', all_config['config'].data_dir, all_config['config'])
+
+
+  # legoShadowMap = True
+  #
+  # if legoShadowMap:
+  #   R1=dataset.camtoworlds[...,:3, :-1]
+  #   T1=dataset.camtoworlds[...,:3,  -1]
+  #   S = jnp.array(14)
+  #   rotation = S * jnp.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+  #   T = S * jnp.array([0.2, 0.15, 0.5])
+  #
+  #
+  #   legoR=jnp.matmul(rotation,R1)
+  #   legoT=jnp.matmul(rotation,T1[...,None])+T[...,None]
+  #   # R = S * jnp.array([[0, -1, 0, 0.2], [1, 0, 0, 0.15], [0, 0, 1, 0.5], [0, 0, 0, 1]])
+  #   dataset.camtoworlds= np.concatenate([legoR,legoT],axis=-1)
+  merge=all_config['modelConfig'].merge
+  state_merge_nerf = None
+  state_merge_prop = None
+  all_config1=None
+
+  # filepath = './360_v2/garden/checkpoints_decompose_averageRef_nearnormal/200001normals.npy'
+  # filepath = './data/train_lego/checkpoints_decompose_nearnormal/200001normals.npy'
+  # normal_light = jnp.load(filepath)
+
+  nerf_config=None
+  if all_config['config'].intrinsicDecompose:
+    if all_config['config'].use_nerfnormal:
+      if all_config['config'].nerfnormal_configpath is None:
+        raise ValueError('use_nerfnormal need nerfnormal_configpath.')
+      nerf_config = configs.load_config(save_config=False, gin_configs=[all_config['config'].nerfnormal_configpath])
+
+
+  if merge is True :
+    all_config1 = configs.load_config(save_config=False, gin_configs=['configs/lego.gin'])
+    nerf_config1 = None
+    if all_config1['config'].intrinsicDecompose:
+      if all_config1['config'].use_nerfnormal:
+        if all_config1['config'].nerfnormal_configpath is None:
+          raise ValueError('use_nerfnormal need nerfnormal_configpath.')
+        nerf_config1 = configs.load_config(save_config=False, gin_configs=[all_config1['config'].nerfnormal_configpath])
+    key1,key=random.split(key)
+    models1, state1, render_eval_pfn1, _, _ = train_utils.setup_model(all_config1, key1,normal_light=None,nerf_config=nerf_config1)
+    state1 = checkpoints.restore_checkpoint(all_config1['config'].checkpoint_dir, state1)
+    # dataset1 = datasets.load_dataset('test', all_config1['config'].data_dir, all_config1['config'])
+
+#TODO:merge also with nerf_raw
+    state_merge_nerf = state1.params['params']['NerfMLP_0']
+    state_merge_prop = state1.params['params']['PropMLP_0']
+
+  # dataset = datasets.load_dataset('test', all_config1['config'].data_dir, all_config1['config'])
+
+  _, state0, render_eval_pfn, _, _= train_utils.setup_model(all_config, key,merge=merge,
+                                                                  all_config1=all_config1,normal_light=None,nerf_config=nerf_config)
+
+  state_raw = checkpoints.restore_checkpoint(all_config['config'].checkpoint_dir,None)
+
+  if merge is True:
+    state_raw['params'].update({'params': {'PropMLP_0': state_raw['params']['params']['PropMLP_0'],
+                                               'NerfMLP_0': state_raw['params']['params']['NerfMLP_0'],
+                                               'PropMLP_1': state_merge_prop, 'NerfMLP_1': state_merge_nerf}})
+
+  else:
+    state_raw['params'].update({'params': {'PropMLP_0': state_raw['params']['params']['PropMLP_0'],
+                                          'NerfMLP_0': state_raw['params']['params']['NerfMLP_0'],
+                                          }})
+
+
+  if all_config['config'].rawnerf_mode:
+    postprocess_fn = dataset.metadata['postprocess_fn']
+  else:
+    postprocess_fn = lambda z: z
+
+
+  step = int(state_raw['step'])
+
+
+  print(f'Rendering checkpoint at step {step}.')
+
+  out_name = 'path_renders' if all_config['config'].render_path else 'test_preds'
+  out_name = f'{out_name}_step_{step}'
+  base_dir = all_config['config'].render_dir
+  if base_dir is None:
+    base_dir = os.path.join(all_config['config'].checkpoint_dir, 'render')
+
+
+  # Ensure sufficient zero-padding of image indices in output filenames.
+  # zpad = max(3, len(str(dataset.size - 1)))
+  zpad=3
+  idx_to_str = lambda idx: str(idx).zfill(zpad)
+
+  if all_config['config'].render_save_async:
+    async_executor = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    async_futures = []
+    def save_fn(fn, *args, **kwargs):
+      async_futures.append(async_executor.submit(fn, *args, **kwargs))
+  else:
+    def save_fn(fn, *args, **kwargs):
+      fn(*args, **kwargs)
+  shadowmapdir = os.path.join(base_dir, "shadowmaphdr")
+  if not utils.isdir(shadowmapdir):
+    utils.makedirs(shadowmapdir)
+
+  c2w=dataset.camtoworlds[144]
+  hdr_list = glob.glob("./hdr/*pointlight3gs.txt")
+  hdrid=0
+  for hdr in hdr_list:
+    name = (hdr.split("/")[-1]).split("_pointlight3gs")[0]
+    hdrid = hdrid + 1
+    print(name)
+
+
+
+    pointlightAll= np.loadtxt(hdr)
+    for lighti in range(pointlightAll.shape[0]):
+
+      pointlight = np.array([1, 1, -1]) * pointlightAll[lighti][:3]
+      pointW = (np.dot(c2w[:3, :3], pointlight.reshape((-1, 3)).T).T + c2w[-1, :3]).reshape(-1)
+      pointCam = (np.dot(c2w[:3, :3], np.array([0, 0, 0]).reshape((-1, 3)).T).T + c2w[-1, :3]).reshape(-1)
+
+      if (pointW - pointCam)[-1] > 0.82:
+        point_p = dataset.center + (pointW - pointCam) / ((pointW - pointCam)[-1]) * 0.82
+
+      else:
+        point_p = dataset.center + (pointW - pointCam)
+
+
+      lightpose = np.stack([viewmatrix(p - dataset.center, dataset.up, p) for p in point_p.reshape((-1, 3))])
+
+      dataset.camtoworlds[1] = lightpose[0]
+      rays = dataset.generate_ray_batch(1).rays  # [w,H,...]
+
+      train_frac = 1.
+
+      rendering = models.render_image(
+        functools.partial(render_eval_pfn, state_raw['params'], train_frac),
+        rays, None, all_config['config'], lightinfo=None, angle=0 / 180. * jnp.pi, normal_light=None,
+        average_reflectance_level=all_config['config'].average_reflectance_level,
+        ViewInfo=lightpose[0])
+
+      shadowmapdirhdr = os.path.join(shadowmapdir, name)
+      shadowmapdir_fn = lambda x: os.path.join(shadowmapdirhdr, x)
+      if not utils.isdir(shadowmapdirhdr):
+        utils.makedirs(shadowmapdirhdr)
+      save_fn(utils.save_img_f32, rendering['distance_percentile_95'],shadowmapdir_fn(f'distance_percentile_95_{lighti}.tiff'))
+      composeRaw = rendering['reflectance'] * rendering['shading']
+      save_fn(utils.save_img_u8, composeRaw, shadowmapdir_fn(f'composeRaw_{lighti}.png'))
+
+
+
+
+
+
+
+if __name__ == '__main__':
+  with gin.config_scope('eval'):  # Use the same scope as eval.py
+    app.run(main)

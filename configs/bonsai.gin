@@ -1,0 +1,75 @@
+# Parameters for Config:
+# ==============================================================================
+Config.Chromaticity_prior_mult = 1
+Config.Distance_aware_sampling = True
+Config.Eikonal_coarse_loss_mult = 0
+Config.Eikonal_loss_mult = 0
+Config.NonLocal_Reflectance_Sparsity_mult = 0.005
+Config.Reflectance_Sparsity_mult = 0.01
+Config.average_reflectance = True
+Config.batch_size = 1024
+Config.batching = 'single_image'
+Config.checkpoint_dir = './data/bonsai/TEST'
+Config.checkpoint_every = 100000
+Config.compute_Prenormal_metrics = False
+Config.compute_reflectance_metrics = False
+Config.compute_shading_metrics = False
+Config.data_dir = './DATA_input/bonsai'
+Config.dataset_loader = 'llff'
+Config.factor = 4
+Config.far = 1000000.0
+Config.intrinsicDecompose = True
+Config.intrinsic_Shading_Smoothness_mult = 0.001
+Config.ln_boundaries = 250000
+Config.load_reflectance = False
+Config.load_shading = False
+Config.max_steps = 100000
+Config.near = 0.2
+Config.normal_shading_constrain = 0.001
+Config.normal_smooth_mult = 0.01
+Config.only_shadingView = True
+Config.predicted_normal_coarse_loss_mult = 0
+Config.predicted_normal_loss_mult = 0
+Config.predicted_reflectance_loss_mult = 0.0
+Config.predicted_shading_loss_mult = 0.0
+Config.render_chunk_size = 1024
+Config.render_dir = './data/bonsai/TEST/merge'
+Config.shading_smooth_mult = 0.1
+Config.train_render_every = 250000
+Config.use_color_shading = False
+Config.use_nerfnormal = False
+Config.use_surface = False
+Config.use_viewDirections = False
+
+
+# Parameters for ModelConfig:
+# ==============================================================================
+ModelConfig.merge = True
+ModelConfig.opaque_background = True
+ModelConfig.raydist_fn = @jnp.reciprocal
+ModelConfig.use_gpu_resampling = True
+
+# Parameters for NerfMLPConfig:
+# ==============================================================================
+NerfMLPConfig.disable_density_normals = False
+NerfMLPConfig.enable_pred_normals = False
+NerfMLPConfig.net_depth = 8
+NerfMLPConfig.net_depth_light = 2
+NerfMLPConfig.net_width = 1024
+NerfMLPConfig.num_rgb_channels = 3
+NerfMLPConfig.use_light = False
+NerfMLPConfig.use_shading = False
+NerfMLPConfig.warp_fn = @coord.contract
+
+# Parameters for PropMLPConfig:
+# ==============================================================================
+PropMLPConfig.disable_density_normals = False
+PropMLPConfig.disable_rgb = True
+PropMLPConfig.enable_pred_normals = False
+PropMLPConfig.net_depth = 4
+PropMLPConfig.net_depth_light = 2
+PropMLPConfig.net_width = 256
+PropMLPConfig.num_rgb_channels = 3
+PropMLPConfig.use_light = False
+PropMLPConfig.use_shading = False
+PropMLPConfig.warp_fn = @coord.contract
