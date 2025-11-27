@@ -107,7 +107,7 @@ python mergerenderhdr.py --gin_configs=configs/bonsai.gin --gin_bindings="Config
 Our work builds upon a fantastic open-source project. We'd like to express our gratitude to the authors of:
 
 * [mipnerf-360](https://github.com/google-research/multinerf.git)
-* [mipnerf-360](https://github.com/google-research/multinerf.git)
+* [imagerelighting](https://renjiaoyi.github.io/relighting/)
 
 
 ## 📜 Citation
